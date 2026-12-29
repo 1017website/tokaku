@@ -10,7 +10,9 @@
     @if(!$isToday)
         <a href="{{ route('tenant.dashboard') }}" style="font-size:12px;color:#64748b;text-decoration:none;font-weight:600;">Hari ini</a>
     @endif
-    <a href="{{ route('tenant.kasir.index') }}" class="btn-primary">Transaksi Baru</a>
+    @if(auth()->user()->hasAccess('kasir'))
+        <a href="{{ route('tenant.kasir.index') }}" class="btn-primary">Transaksi Baru</a>
+    @endif
 </form>
 @endsection
 
@@ -105,6 +107,7 @@ $cards = [
 </div>
 
 {{-- Ringkasan Gudang Bahan hari ini --}}
+@if(auth()->user()->hasAccess('bahan'))
 <div style="background:#fff;border-radius:16px;border:1px solid #f1f5f9;box-shadow:0 1px 3px rgba(0,0,0,.04);padding:18px 20px;margin-bottom:24px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
         <p style="font-size:13.5px;font-weight:700;color:#0f172a;">Gudang Bahan Hari Ini · {{ now()->translatedFormat('d M Y') }}</p>
@@ -124,7 +127,9 @@ $cards = [
     </div>
 </div>
 
+@endif
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    @if(auth()->user()->hasAccess('stok'))
     <div style="background:#fff;border-radius:16px;border:1px solid #f1f5f9;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);">
         <div style="padding:16px 20px;border-bottom:1px solid #f8fafc;display:flex;justify-content:space-between;">
             <p style="font-size:13.5px;font-weight:700;color:#0f172a;">Stok menipis</p>
@@ -137,11 +142,14 @@ $cards = [
         </div>
         @empty <div style="padding:35px;text-align:center;color:#94a3b8;font-size:13px;">Semua stok aman</div> @endforelse
     </div>
+    @endif
 
     <div style="background:#fff;border-radius:16px;border:1px solid #f1f5f9;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);">
         <div style="padding:16px 20px;border-bottom:1px solid #f8fafc;display:flex;justify-content:space-between;">
             <p style="font-size:13.5px;font-weight:700;color:#0f172a;">Transaksi terbaru</p>
-            <a href="{{ route('tenant.laporan.index') }}" style="font-size:12px;color:#0F6E56;font-weight:600;text-decoration:none;">Lihat semua</a>
+            @if(auth()->user()->hasAccess('laporan'))
+                <a href="{{ route('tenant.laporan.index') }}" style="font-size:12px;color:#0F6E56;font-weight:600;text-decoration:none;">Lihat semua</a>
+            @endif
         </div>
         @forelse($recentTransactions as $t)
         <div style="display:flex;justify-content:space-between;padding:13px 20px;border-bottom:1px solid #f8fafc;">

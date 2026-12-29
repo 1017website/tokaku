@@ -6,6 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class PricingPlan extends Model
 {
+    public const MODULES = [
+        'kasir' => 'Kasir', 'produk' => 'Produk', 'kategori' => 'Kategori', 'laporan' => 'Laporan',
+        'stok' => 'Manajemen stok', 'pelanggan' => 'Pelanggan', 'promo' => 'Promo',
+        'pengeluaran' => 'Pengeluaran', 'hutang' => 'Hutang piutang', 'shift' => 'Shift',
+        'bahan' => 'Bahan baku', 'tim' => 'Kelola tim',
+    ];
+
     protected $fillable = [
         'name',
         'tagline',
@@ -19,6 +26,7 @@ class PricingPlan extends Model
     ];
 
     protected $casts = [
+        'enabled_modules' => 'array',
         'original_price'  => 'decimal:2',
         'price'           => 'decimal:2',
         'is_popular'      => 'boolean',

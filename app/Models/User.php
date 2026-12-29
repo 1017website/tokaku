@@ -59,10 +59,13 @@ class User extends Authenticatable
 
     /**
      * Cek apakah user punya akses ke sebuah modul.
-     * Owner & superadmin selalu full akses.
+     * Batas paket berlaku untuk seluruh tim, termasuk owner.
      */
     public function hasAccess(string $module): bool
     {
+        if ($this->tenant_id && ! $this->tenant?->allowsModule($module)) {
+            return false;
+        }
         if (in_array($this->role, ['owner', 'superadmin'], true)) {
             return true;
         }

@@ -8,6 +8,22 @@
 @endsection
 
 @section('content')
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:start;margin-bottom:16px">
+    <a class="btn-secondary" href="{{ route('superadmin.activities', ['tenant'=>$tenant->id]) }}">Log aktivitas toko</a>
+    @if($tenant->isActive())
+    <details style="background:white;padding:10px 16px;border-radius:12px;font-size:13px;border:1px solid #d4eae2" @if($errors->has('reason') || $errors->has('password')) open @endif>
+        <summary style="color:#0f6e56;cursor:pointer;font-weight:600">Masuk sebagai owner</summary>
+        <form method="POST" action="{{ route('superadmin.support.start', $tenant) }}" style="display:grid;gap:10px;max-width:410px;margin-top:12px">
+            @csrf
+            <p>Akses baca selama 15 menit. Semua tab sesi ini akan beralih ke mode bantuan. Alasan akan dicatat.</p>
+            <label>Alasan akses<input class="form-input" name="reason" minlength="5" maxlength="200" required value="{{ old('reason') }}"></label>
+            <label>Password superadmin<input class="form-input" type="password" name="password" autocomplete="current-password" required></label>
+            @if($errors->any())<p style="color:#be123c">{{ $errors->first() }}</p>@endif
+            <button class="btn-primary">Mulai sesi bantuan</button>
+        </form>
+    </details>
+    @endif
+</div>
 
 {{-- Status Bar --}}
 <div style="background:#fff;border-radius:14px;border:1px solid #f1f5f9;padding:20px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">

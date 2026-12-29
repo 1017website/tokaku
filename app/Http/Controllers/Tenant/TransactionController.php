@@ -56,7 +56,8 @@ class TransactionController extends Controller {
             ->filter(fn($c) => $c->products()->active()->exists())
             ->sortBy([['sort_order', 'asc'], ['name', 'asc']])
             ->values();
-        $customers = Customer::where('tenant_id', $tenant->id)->where('is_active', true)->orderBy('name')->get();
+        $customers = $tenant->allowsModule('pelanggan')
+            ? Customer::where('tenant_id', $tenant->id)->where('is_active', true)->orderBy('name')->get() : collect();
         $topProductIds = TransactionItem::select('product_id', DB::raw('SUM(quantity) as total_qty'))
             ->whereNotNull('product_id')
             ->whereHas('transaction', fn($q) => $q->where('tenant_id', $tenant->id))
@@ -70,9 +71,9 @@ class TransactionController extends Controller {
             ->get()->sortBy(function ($product) use ($topProductIds) {
             return $topProductIds->search($product->id);
         })->values();
-        $promos   = Promo::where('tenant_id', $tenant->id)->where('is_active', true)->get()->filter(fn($p)=>$p->isValid());
-        $activeShift = Shift::with('user')->where('tenant_id', $tenant->id)
-            ->where('user_id', auth()->id())->whereNull('closed_at')->latest()->first();
+        $promos = $tenant->allowsModule('promo') ? Promo::where('tenant_id', $tenant->id)->where('is_active', true)->get()->filter(fn($p)=>$p->isValid()) : collect();
+        $activeShift = $tenant->allowsModule('shift') ? Shift::with('user')->where('tenant_id', $tenant->id)
+            ->where('user_id', auth()->id())->whereNull('closed_at')->latest()->first() : null;
         $taxEnabled  = $tenant->tax_enabled ?? false;
         $taxRate     = $tenant->tax_rate ?? 11;
         $taxName     = $tenant->tax_name ?? 'PPN';
@@ -119,6 +120,10 @@ class TransactionController extends Controller {
      */
     private function validateTransaction(Request $request): void
     {
+        $tenant = app('currentTenant');
+        abort_if($request->filled('customer_id') && ! $tenant->allowsModule('pelanggan'), 403);
+        abort_if($request->input('payment_status') === 'debt' && ! $tenant->allowsModule('hutang'), 403);
+        abort_if($request->filled('promo_id') && ! $tenant->allowsModule('promo'), 403);
         $request->validate([
             'items'          => 'required|array|min:1',
             'items.*.id'     => 'required|exists:products,id',
@@ -128,7 +133,7 @@ class TransactionController extends Controller {
             'payment_status' => 'nullable|in:paid,debt',
             'discount'       => 'nullable|numeric|min:0',
             'promo_id'       => 'nullable|exists:promos,id',
-            'customer_id'    => 'nullable|exists:customers,id',
+            'customer_id'    => ['nullable', \Illuminate\Validation\Rule::exists('customers', 'id')->where('tenant_id', $tenant->id)],
             'customer_name'  => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:20',
             'table_no'       => 'nullable|string|max:20',
@@ -183,7 +188,8 @@ class TransactionController extends Controller {
                         return ['id' => (int) $it['product_id'], 'qty' => (int) $it['quantity'], 'price' => (float) $it['unit_price']];
                     }, $items);
 
-                    $best = app(\App\Services\PromoService::class)->bestPromo($promoItems, $tenant->id);
+                    $best = $tenant->allowsModule('promo')
+                        ? app(\App\Services\PromoService::class)->bestPromo($promoItems, $tenant->id) : ['discount' => 0];
                     if ($best['discount'] > 0 && $best['discount'] >= $discount) {
                         $discount = $best['discount'];
                         $promoId  = $best['promo_id'];
@@ -195,8 +201,8 @@ class TransactionController extends Controller {
                     $total         = $afterDiscount + $tax;
                     $paymentStatus = $isDraft ? 'paid' : ($request->payment_status ?? 'paid');
 
-                    $shift = Shift::where('tenant_id', $tenant->id)
-                        ->where('user_id', auth()->id())->whereNull('closed_at')->latest()->first();
+                    $shift = $tenant->allowsModule('shift') ? Shift::where('tenant_id', $tenant->id)
+                        ->where('user_id', auth()->id())->whereNull('closed_at')->latest()->first() : null;
 
                     $transaction = Transaction::create([
                         'tenant_id'      => $tenant->id,

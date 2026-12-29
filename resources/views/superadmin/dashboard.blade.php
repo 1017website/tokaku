@@ -11,6 +11,7 @@
 @endsection
 
 @section('content')
+<a class="btn-secondary" style="margin-bottom:16px" href="{{ route('superadmin.business') }}">Pendapatan langganan & konversi trial →</a>
 
 {{-- Metric Cards --}}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:20px;">

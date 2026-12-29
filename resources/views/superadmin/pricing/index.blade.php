@@ -8,6 +8,7 @@
 @endphp
 
 @section('content')
+<a href="{{ route('superadmin.features') }}" class="btn-secondary" style="margin-bottom:16px">Atur fitur tiap paket →</a>
 <div style="max-width:920px;">
 
     @if(session('success'))

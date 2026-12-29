@@ -48,8 +48,11 @@ class BusinessNotifications
 
     private function admin(string $key, string $subject, string $body, array $details): void
     {
-        $this->enqueue($key, 'email', config('notifications.admin_email'), $subject,
-            $this->emailBody($body, ['admin' => true] + $details));
+        $event = explode(':', $key)[0];
+        [$title, $plain, $email] = MessageTemplates::apply($event, 'email', $subject, $body, $details);
+        $this->enqueue($key, 'email', config('notifications.admin_email'), $title,
+            $this->emailBody($plain, ['admin' => true] + $email));
+        [$subject, $body] = MessageTemplates::apply($event, 'whatsapp', $subject, $body, $details);
         $this->enqueue($key, 'whatsapp', config('notifications.admin_phone'), $subject, $body);
     }
 
@@ -66,9 +69,19 @@ class BusinessNotifications
     private function owner(
         Tenant $tenant, string $key, string $subject, string $body, array $details, bool $wa = true, ?int $reminderDays = null,
     ): void {
-        $this->enqueue($key, 'email', $this->ownerEmail($tenant), $subject,
-            $this->emailBody($body, ['owner' => $tenant->owner_name] + $details), $tenant->id, $reminderDays);
+        $parts = explode(':', $key);
+        $event = match ($parts[0]) {
+            'trial-decision' => $tenant->status === 'trial' ? 'trial-approved' : 'trial-rejected',
+            'payment-decision' => 'payment-'.end($parts),
+            'trial-reminder' => 'trial-reminder-'.$reminderDays,
+            default => $parts[0],
+        };
+        $details['owner'] = $tenant->owner_name;
+        [$title, $plain, $email] = MessageTemplates::apply($event, 'email', $subject, $body, $details);
+        $this->enqueue($key, 'email', $this->ownerEmail($tenant), $title,
+            $this->emailBody($plain, $email), $tenant->id, $reminderDays);
         if ($wa) {
+            [$subject, $body] = MessageTemplates::apply($event, 'whatsapp', $subject, $body, $details);
             $this->enqueue($key, 'whatsapp', $tenant->phone, $subject, $body, $tenant->id, $reminderDays);
         }
     }

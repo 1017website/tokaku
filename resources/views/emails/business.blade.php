@@ -45,7 +45,7 @@
             @unless ($admin)
                 <p style="margin:0 0 8px;font-weight:bold;color:#0d1f1a">Halo{{ empty($owner) ? '' : ', '.$owner }}!</p>
             @endunless
-            <p style="margin:0 0 20px">{{ $intro }}</p>
+            <p style="margin:0 0 20px">{!! nl2br(e($intro)) !!}</p>
             <table width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;border:1px solid #d4eae2;border-radius:12px;background:#f8fbfa">
                 @foreach ($rows as $label => $value)
                     @php($line = $loop->first ? 'none' : '1px solid #d4eae2')

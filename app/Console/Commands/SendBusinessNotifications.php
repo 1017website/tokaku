@@ -17,6 +17,7 @@ class SendBusinessNotifications extends Command
 
     public function handle(BusinessNotifications $notifications, WhatsAppGateway $gateway): int
     {
+        Cache::put('notifications.last_run', now()->timestamp, now()->addDays(7));
         if (! config('notifications.enabled')) {
             $this->info('Notifikasi dinonaktifkan.');
 

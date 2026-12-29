@@ -75,6 +75,15 @@ class AppServiceProvider extends ServiceProvider
             $view->with('appSettings', $appSettings);
         });
 
+        View::composer('layouts.app', function ($view) {
+            if (app()->has('currentTenant') && Schema::hasTable('announcements')) {
+                $view->with('notices', \Illuminate\Support\Facades\DB::table('announcements')
+                    ->where('published', true)->whereIn('audience', ['all', app('currentTenant')->status])
+                    ->where('starts_at', '<=', now())->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))
+                    ->orderByDesc('starts_at')->get());
+            }
+        });
+
         // Badge notifikasi sidebar super admin: jumlah tenant baru (pending)
         // dan invoice pembayaran yang menunggu konfirmasi.
         View::composer('superadmin.layout', function ($view) {

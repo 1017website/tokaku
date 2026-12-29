@@ -18,6 +18,9 @@ use App\Http\Controllers\Tenant\RawMaterialController;
 use App\Http\Controllers\SuperAdmin\SuperAdminController;
 use App\Http\Controllers\SuperAdmin\PricingController;
 use App\Http\Controllers\SuperAdmin\NotificationController;
+use App\Http\Controllers\SuperAdmin\OperationsController;
+use App\Http\Controllers\SuperAdmin\SupportController;
+use App\Http\Controllers\SuperAdmin\MessageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -39,6 +42,7 @@ Route::middleware('guest')->group(function () {
     Route::post('/register', [RegisterController::class, 'register'])->name('register.post');
 });
 Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->name('logout');
+Route::post('/bantuan/selesai', fn () => redirect('/'))->middleware('auth')->name('support.exit');
 
 // TENANT
 Route::middleware(['auth', 'tenant', 'subscription'])->group(function () {
@@ -139,7 +143,7 @@ Route::middleware(['auth', 'tenant', 'subscription'])->group(function () {
     });
 
     // Owner only — kelola tim, langganan & pengaturan toko
-    Route::middleware('role:owner')->prefix('users')->name('tenant.users.')->group(function () {
+    Route::middleware(['role:owner', 'permission:tim'])->prefix('users')->name('tenant.users.')->group(function () {
         Route::get('/',                      [UserController::class, 'index'])->name('index');
         Route::post('/',                     [UserController::class, 'store'])->name('store');
         Route::put('/{user}/toggle',         [UserController::class, 'toggleActive'])->name('toggle');
@@ -169,6 +173,26 @@ Route::middleware(['auth', 'tenant', 'role:owner'])->prefix('billing')->name('te
 
 // SUPER ADMIN
 Route::middleware(['auth','role:superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
+    Route::post('/tenants/{tenant}/bantuan', [SupportController::class, 'start'])
+        ->middleware('throttle:5,1,support:')->name('support.start');
+    Route::controller(OperationsController::class)->group(function () {
+        Route::get('/bisnis', 'business')->name('business');
+        Route::get('/aktivitas', 'activities')->name('activities');
+        Route::get('/monitor', 'monitor')->name('monitor');
+        Route::post('/monitor/smtp', 'smtp')->middleware('throttle:3,1,smtp:')->name('monitor.smtp');
+        Route::get('/fitur', 'features')->name('features');
+        Route::put('/fitur/{plan}', 'saveFeatures')->name('features.update');
+        Route::get('/pengumuman', 'announcements')->name('announcements');
+        Route::post('/pengumuman/{id?}', 'publish')->whereNumber('id')->name('announcements.save');
+        Route::delete('/pengumuman/{id}', 'remove')->whereNumber('id')->name('announcements.remove');
+    });
+    Route::controller(MessageController::class)->group(function () {
+        Route::get('/pesan', 'history')->name('messages');
+        Route::post('/pesan/{id}/ulang', 'retry')->whereNumber('id')->middleware('throttle:10,1,retry:')->name('messages.retry');
+        Route::get('/template', 'templates')->name('templates');
+        Route::put('/template/{key}', 'save')->name('templates.save');
+        Route::delete('/template/{key}', 'reset')->name('templates.reset');
+    });
     Route::get('/', [SuperAdminController::class, 'index'])->name('dashboard');
     Route::get('/tenants',                   [SuperAdminController::class, 'tenants'])->name('tenants');
     Route::post('/tenants',                  [SuperAdminController::class, 'storeTenant'])->name('tenants.store');

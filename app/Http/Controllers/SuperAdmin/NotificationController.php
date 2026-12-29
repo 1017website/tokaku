@@ -5,6 +5,7 @@ namespace App\Http\Controllers\SuperAdmin;
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
 use App\Services\BusinessNotifications;
+use App\Services\MessageTemplates;
 use App\Services\WhatsAppGateway;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -92,7 +93,8 @@ class NotificationController extends Controller
             'name' => 'Toko Contoh', 'owner_name' => 'Rani', 'owner_email' => 'rani@example.com',
             'phone' => '08xx xxxx xxxx',
         ]), $admin);
-        $title = $details['title'];
+        [$title, , $details] = MessageTemplates::apply($admin ? 'trial-request' : 'trial-received', 'email',
+            $admin ? 'Request trial baru' : 'Request trial diterima', $details['intro'], $details);
         $details['test'] = true;
 
         try {

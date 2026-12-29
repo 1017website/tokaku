@@ -6,6 +6,22 @@ use Illuminate\Database\Eloquent\Model;
 
 class Tenant extends Model
 {
+    private ?array $planModules = null;
+
+    public function allowsModule(string $module): bool
+    {
+        if (! isset(PricingPlan::MODULES[$module])) {
+            return true;
+        }
+        if ($this->planModules === null) {
+            $plan = $this->invoices()->where('status', 'paid')->orderByDesc('confirmed_at')
+                ->orderByDesc('id')->first()?->plan;
+            $this->planModules = $plan?->enabled_modules ?? array_keys(PricingPlan::MODULES);
+        }
+
+        return in_array($module, $this->planModules, true);
+    }
+
     protected $fillable = [
         'name',
         'subdomain',

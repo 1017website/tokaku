@@ -409,6 +409,7 @@
                 @endif
 
                 @if(auth()->user()->isOwner())
+                    @if(auth()->user()->hasAccess('tim'))
                     <a href="{{ route('tenant.users.index') }}"
                         class="sidebar-link {{ request()->routeIs('tenant.users.*') ? 'active' : '' }}">
                         <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -417,6 +418,7 @@
                         </svg>
                         Tim Toko
                     </a>
+                    @endif
                     <div style="padding-top:12px;">
                         <p
                             style="font-size:10.5px;font-weight:600;color:#9ca3af;letter-spacing:0.8px;text-transform:uppercase;padding:0 14px;margin-bottom:6px;">
@@ -496,6 +498,19 @@
                 <div class="flex items-center gap-2">@yield('header-actions')</div>
             </header>
 
+            @if(session('support'))
+                <form action="{{ route('support.exit') }}" method="POST" style="padding:12px 20px;background:#fef3c7;color:#854d0e;font-size:14px;display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap">
+                    @csrf
+                    <b>Mode bantuan · {{ $currentTenant->name }} · Hanya baca sampai {{ date('H:i',session('support.until')) }}</b>
+                    <button class="btn-secondary">Kembali ke Super Admin</button>
+                </form>
+            @endif
+            @foreach($notices ?? [] as $notice)
+                <details open style="margin:14px 20px 0;padding:14px 18px;background:#e8f5f0;color:#085041;border-radius:12px;overflow-wrap:anywhere;font-size:14px">
+                    <summary style="cursor:pointer;font-weight:600">{{ $notice->title }}</summary>
+                    <p style="white-space:pre-line;margin-top:6px">{{ $notice->body }}</p>
+                </details>
+            @endforeach
             @if(session('success') || session('error'))
                 <div class="px-4 lg:px-8 pt-5">
                     @if(session('success'))

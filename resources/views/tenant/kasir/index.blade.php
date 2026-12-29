@@ -108,6 +108,7 @@
         </div>
 
         <div style="padding:12px 16px;border-bottom:1px solid #f8fafc;">
+            <div @if(!$currentTenant->allowsModule('pelanggan')) hidden @endif>
             <label style="font-size:12px;font-weight:700;color:#64748b;margin-bottom:6px;display:block;">Pelanggan</label>
             <select id="customerSelect" class="select-customer">
                 <option value="">Umum</option>
@@ -115,6 +116,7 @@
                     <option value="{{ $customer->id }}">{{ $customer->name }}{{ $customer->phone ? ' - '.$customer->phone : '' }}</option>
                 @endforeach
             </select>
+            </div>
             <div style="margin-top:10px;">
                 <label style="font-size:12px;font-weight:700;color:#64748b;margin-bottom:6px;display:block;">No. Meja <span style="color:#f43f5e;font-weight:600;">(wajib untuk draft)</span></label>
                 <input type="text" id="tableNoInput" maxlength="20" placeholder="contoh: 5 / A3" style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:13px;">
@@ -196,7 +198,7 @@ function renderCart(){ var c=document.getElementById('cartItems'), badge=documen
 function recalculate(){ var sub=0; Object.values(cart).forEach(function(i){sub+=i.price*i.qty;}); var manualDisc=parseNum('discountInput'); var promoDisc=promoState.discount||0; var disc=Math.max(manualDisc,promoDisc); var afterDisc=Math.max(0,sub-disc); var tax=calcTax(afterDisc); var tot=afterDisc+tax; var paid=parseNum('paidInput'); document.getElementById('subtotalDisplay').textContent=fmt(sub); var promoRow=document.getElementById('promoRow'); if(promoDisc>0){ promoRow.style.display='flex'; document.getElementById('promoLabel').textContent=promoState.label||'Promo'; document.getElementById('promoDisplay').textContent='- '+fmt(promoDisc); } else { promoRow.style.display='none'; } var taxEl=document.getElementById('taxDisplay'); if(taxEl) taxEl.textContent=fmt(tax); document.getElementById('totalDisplay').textContent=fmt(tot); document.getElementById('changeDisplay').textContent=fmt(Math.max(0,paid-tot)); }
 
 // Ambil promo otomatis dari server berdasarkan isi keranjang (debounced).
-function scheduleFetchPromo(){ clearTimeout(promoTimer); promoTimer=setTimeout(fetchPromo,250); }
+function scheduleFetchPromo(){ if(!@json($currentTenant->allowsModule('promo'))) return; clearTimeout(promoTimer); promoTimer=setTimeout(fetchPromo,250); }
 async function fetchPromo(){
     var items=Object.values(cart).map(function(i){return {id:parseInt(i.id),qty:i.qty,price:i.price};});
     if(!items.length){ promoState={discount:0,promo_id:null,label:null}; recalculate(); return; }

@@ -10,12 +10,10 @@ class TenantMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (auth()->check() && auth()->user()->tenant_id) {
-            $tenant = auth()->user()->tenant;
-
-            app()->instance('currentTenant', $tenant);
-            view()->share('currentTenant', $tenant);
-        }
+        $user = $request->user();
+        abort_unless($user?->tenant_id && $user->role !== 'superadmin' && $user->is_active && $user->tenant, 403);
+        app()->instance('currentTenant', $user->tenant);
+        view()->share('currentTenant', $user->tenant);
 
         return $next($request);
     }

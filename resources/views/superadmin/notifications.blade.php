@@ -5,20 +5,6 @@
 
 @push('styles')
 <style>
-    /* Keep the pairing screen independent of third-party JavaScript, including the Tailwind CDN. */
-    * { box-sizing:border-box }
-    body,p,h2,h3 { margin:0 }
-    body { font-size:14px; line-height:1.5; color:#142e29 }
-    button,select,input { font:inherit }
-    button { cursor:pointer }
-    button:disabled { cursor:wait; opacity:.58 }
-    button[hidden], [hidden] { display:none !important }
-    .flex { display:flex }
-    .h-screen { height:100vh; height:100dvh; overflow:hidden }
-    .sa-sidebar { width:240px; background:white; flex:none; flex-direction:column; border-right:1px solid #f1f5f9 }
-    main { flex:1; min-width:0; overflow-y:auto }
-    @media(min-width:1024px){.lg\:hidden { display:none }}
-    @media(max-width:639px){.hidden { display:none }}
     .notify { max-width:1050px; margin:6px auto; --muted:#596b77; --line:#e1e9eb }
     .notify h2 { font-size:18px; letter-spacing:-.4px }
     .notify h3 { font-size:16px; letter-spacing:-.35px }

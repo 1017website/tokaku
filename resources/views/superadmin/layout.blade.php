@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @php($privatePage = request()->routeIs('superadmin.notifications.*'))
+    @php($privatePage = request()->routeIs('superadmin.notifications.*', 'superadmin.messages', 'superadmin.templates', 'superadmin.activities', 'superadmin.business', 'superadmin.features', 'superadmin.monitor', 'superadmin.announcements'))
     @unless($privatePage)
         @include('partials.tracking')
     @endunless
@@ -48,6 +48,24 @@
             .grid{gap:12px !important;}
         }
     </style>
+    @if($privatePage)
+    <style>
+    /* Keep operational screens independent of third-party JavaScript, including the Tailwind CDN. */
+    * { box-sizing:border-box }
+    body,p,h2,h3 { margin:0 }
+    body { font-size:14px; line-height:1.5; color:#142e29 }
+    button,select,input { font:inherit }
+    button { cursor:pointer }
+    button:disabled { cursor:wait; opacity:.58 }
+    button[hidden], [hidden] { display:none !important }
+    .flex { display:flex }
+    .h-screen { height:100vh; height:100dvh; overflow:hidden }
+    .sa-sidebar { width:240px; background:white; flex:none; flex-direction:column; border-right:1px solid #f1f5f9 }
+    main { flex:1; min-width:0; overflow-y:auto }
+    @media(min-width:1024px){.lg\:hidden { display:none }}
+    @media(max-width:639px){.hidden { display:none }}
+    </style>
+    @endif
     @stack('styles')
 </head>
 <body style="background:#f8fafc;font-family:Inter,sans-serif;">
@@ -88,6 +106,10 @@
             Dashboard
         </a>
 
+        <a href="{{ route('superadmin.business') }}" class="sa-link {{ request()->routeIs('superadmin.business') ? 'active' : '' }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 18l7-8 5 4 8-10m-8 0h8v8"/></svg>
+            Bisnis SaaS
+        </a>
         <p style="font-size:10.5px;font-weight:600;color:#9ca3af;letter-spacing:0.8px;text-transform:uppercase;padding:4px 14px 6px;margin-top:8px;">Manajemen</p>
 
         <a href="{{ route('superadmin.tenants') }}" class="sa-link {{ request()->routeIs('superadmin.tenants')?'active':'' }}" style="position:relative;">
@@ -121,10 +143,27 @@
             Semua User
         </a>
 
-        <a href="{{ route('superadmin.notifications.index') }}" class="sa-link {{ $privatePage ? 'active' : '' }}">
+        <a href="{{ route('superadmin.features') }}" class="sa-link {{ request()->routeIs('superadmin.features') ? 'active' : '' }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12l4 4 8-8"/></svg>
+            Fitur Paket
+        </a>
+        <p style="font-size:10.5px;font-weight:600;color:#9ca3af;letter-spacing:0.8px;text-transform:uppercase;padding:4px 14px 6px;margin-top:8px;">Operasional</p>
+        <a href="{{ route('superadmin.notifications.index') }}" class="sa-link {{ request()->routeIs('superadmin.notifications.*') ? 'active' : '' }}">
             <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
             Notifikasi
         </a>
+        @foreach([
+            ['messages','Riwayat Pesan','M3 5h18v14H3z M3 5l9 8 9-8'],
+            ['templates','Template Pesan','M4 3h16v18H4z M8 8h8M8 12h8M8 16h4'],
+            ['announcements','Pengumuman','M3 9h5l12-5v16L8 15H3z M7 15l2 6h4l-2-5'],
+            ['activities','Log Aktivitas','M3 3v6h6 M3 9a9 9 0 1 1 0 6 M12 7v5l4 2'],
+            ['monitor','Monitor Sistem','M1 12h6l3-8 4 16 3-8h6'],
+        ] as [$slug,$label,$path])
+            <a href="{{ route('superadmin.'.$slug) }}" class="sa-link {{ request()->routeIs('superadmin.'.$slug) ? 'active' : '' }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="{{ $path }}"/></svg>
+                {{ $label }}
+            </a>
+        @endforeach
         <a href="{{ route('superadmin.settings') }}" class="sa-link {{ request()->routeIs('superadmin.settings')?'active':'' }}">
             <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.607 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             Pengaturan

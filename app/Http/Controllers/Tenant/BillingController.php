@@ -47,7 +47,7 @@ class BillingController extends Controller
             return back()->withErrors(['Masih ada tagihan yang belum diselesaikan.']);
         }
 
-        $plan = PricingPlan::findOrFail($request->plan_id);
+        $plan = PricingPlan::active()->findOrFail($request->plan_id);
         PaymentInvoice::createForPlan($tenant, $plan);
 
         return back()->with('success', 'Tagihan dibuat. Silakan transfer sesuai nominal yang tertera.');

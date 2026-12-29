@@ -44,6 +44,9 @@ class PricingController extends Controller
 
     public function destroy(PricingPlan $plan)
     {
+        if (\App\Models\PaymentInvoice::where('pricing_plan_id', $plan->id)->exists()) {
+            return back()->with('error', 'Paket sudah digunakan pada tagihan. Nonaktifkan paket agar riwayat dan hak akses tetap terjaga.');
+        }
         $plan->delete();
 
         return back()->with('success', 'Paket harga berhasil dihapus.');

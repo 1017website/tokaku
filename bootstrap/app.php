@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->web(append: [\App\Http\Middleware\AdminOperations::class]);
         $middleware->alias([
             'tenant'       => TenantMiddleware::class,
             'role'         => RoleMiddleware::class,
@@ -32,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
             \Illuminate\Session\Middleware\StartSession::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+            \App\Http\Middleware\AdminOperations::class,
             \Illuminate\Auth\Middleware\Authenticate::class,
             TenantMiddleware::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
