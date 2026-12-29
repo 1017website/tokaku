@@ -109,7 +109,33 @@ async function body(req) {
   return JSON.parse(text);
 }
 
+function deliveryFailure(res, stage, error) {
+  // Return only known categories. Baileys errors can include JIDs and session data.
+  const message = String(error?.message || '');
+  const code = error?.code ?? error?.cause?.code;
+  const statusCode = error?.output?.statusCode;
+  const knownCodes = ['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT', 'ENOENT', 'EIO', 'EMFILE',
+    'ENOTDIR', 'ETIMEDOUT', 'ECONNRESET', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'ERR_MODULE_NOT_FOUND'];
+  const reason = knownCodes.includes(code) ? code
+    : /timed? ?out/i.test(message) ? 'timeout'
+    : /not authenticated/i.test(message) ? 'not_authenticated'
+    : /connection (closed|lost)/i.test(message) ? 'connection_closed'
+    : /no sessions|session error|no matching sessions/i.test(message) ? 'session_error'
+    : /not.authorized|forbidden/i.test(message) ? 'forbidden'
+    : /bad.request/i.test(message) ? 'bad_request'
+    : /item.not.found/i.test(message) ? 'item_not_found'
+    : /out of memory|allocation failed/i.test(message) ? 'memory'
+    : error instanceof TypeError ? 'type_error'
+    : error instanceof SyntaxError ? 'invalid_data' : 'unknown';
+  const source = String(error?.stack || '').match(/[/\\](messages-send|messages|generics|socket|signal|validate-connection|use-multi-file-auth-state|jid-utils|usync|index|app)\.c?js:\d+:\d+/i);
+  const diagnostic = { stage, reason, code: Number.isInteger(statusCode) ? statusCode : null,
+    source: source ? source[0].slice(1) : null };
+  console.warn('WA delivery', diagnostic);
+  return reply(res, 503, { error: 'Delivery failed', diagnostic });
+}
+
 async function send(payload, res) {
+  if (!payload || typeof payload.id !== 'string') return reply(res, 422, { error: 'Invalid id, phone or text' });
   const { id, text } = payload;
   let phone = String(payload.phone || '').replace(/[\s()+-]/g, '');
   if (phone.startsWith('0')) phone = '62' + phone.slice(1);
@@ -119,23 +145,47 @@ async function send(payload, res) {
   }
   const receipt = path.join(data, 'receipts', id + '.json');
   const fingerprint = crypto.createHash('sha256').update(phone + ':' + text).digest('hex');
-  try {
-    const previous = JSON.parse(await fs.readFile(receipt, 'utf8'));
-    return reply(res, previous.fingerprint === fingerprint ? 200 : 409, { status: 'already_processed' });
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (!connected) return reply(res, 503, { error: 'WhatsApp disconnected' });
-  const result = await socket.sendMessage(phone + '@s.whatsapp.net', { text });
   const temporary = receipt + '.tmp';
-  await fs.writeFile(temporary, JSON.stringify({ fingerprint, messageId: result.key.id }), { mode: 0o600 });
-  await fs.rename(temporary, receipt);
-  reply(res, 200, { status: 'sent' });
+  let stage = 'receipt_read';
+  try {
+    // A completed temporary receipt means a previous send succeeded before rename failed.
+    for (const file of [receipt, temporary]) {
+      let previous;
+      try {
+        previous = JSON.parse(await fs.readFile(file, 'utf8'));
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        throw error;
+      }
+      if (previous.fingerprint !== fingerprint) return reply(res, 409, { status: 'already_processed' });
+      if (file === temporary) {
+        stage = 'receipt_rename';
+        await fs.rename(temporary, receipt);
+      }
+      return reply(res, 200, { status: 'already_processed' });
+    }
+    stage = 'receipt_access';
+    await fs.access(path.dirname(receipt), fs.constants.W_OK);
+    if (!connected) return reply(res, 503, { error: 'WhatsApp disconnected' });
+    stage = 'whatsapp_send';
+    const result = await socket.sendMessage(phone + '@s.whatsapp.net', { text });
+    stage = 'whatsapp_result';
+    if (!result?.key?.id) throw new Error('Missing message ID');
+    stage = 'receipt_write';
+    await fs.writeFile(temporary, JSON.stringify({ fingerprint, messageId: result.key.id }), { mode: 0o600 });
+    stage = 'receipt_rename';
+    await fs.rename(temporary, receipt);
+    reply(res, 200, { status: 'sent' });
+  } catch (error) {
+    return deliveryFailure(res, stage, error);
+  }
 }
 
 const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return reply(res, 401, { error: 'Unauthorized' });
   try {
     if (req.method === 'GET' && req.url === '/status') return reply(res, 200, {
-      status, connected, failures, lastDisconnect, webVersion, versionSource,
+      status, connected, failures, lastDisconnect, webVersion, versionSource, deliveryDiagnostics: true,
     });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
     if (req.method === 'POST' && req.url === '/send') {
