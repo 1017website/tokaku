@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const pino = require('pino');
+const baileysVersion = require('@whiskeysockets/baileys/package.json').version;
 const { setTimeout: delay } = require('node:timers/promises');
 const instance = crypto.randomBytes(6).toString('hex');
 
@@ -14,7 +15,6 @@ let status = 'starting';
 let chain = Promise.resolve();
 let lastDisconnect = null;
 let failures = 0;
-// Baileys 6.7.24's bundled web revision is rejected before pairing (405).
 // Keep the last working revision if the hosting provider cannot fetch sw.js.
 let webVersion = [2, 3000, 1061047659];
 let versionSource = 'fallback';
@@ -25,7 +25,7 @@ async function refreshWebVersion(fetchVersion) {
   if (Date.now() < nextVersionCheck) return;
   lastVersionCheck = Date.now();
   nextVersionCheck = lastVersionCheck + 5 * 60_000;
-  const { version, isLatest } = await fetchVersion({ timeout: 6000 }).catch(() => ({}));
+  const { version, isLatest } = await fetchVersion({ signal: AbortSignal.timeout(6000) }).catch(() => ({}));
   if (isLatest && Array.isArray(version) && version.length === 3 &&
       version.every(n => Number.isSafeInteger(n) && n > 0)) {
     webVersion = version;
@@ -68,7 +68,10 @@ async function connect() {
   status = 'connecting';
   await refreshWebVersion(fetchLatestWaWebVersion);
   if (stopping) return;
-  const active = makeSocket({ auth: state, version: webVersion, logger: pino({ level: 'silent' }), markOnlineOnConnect: false });
+  const active = makeSocket({
+    auth: state, version: webVersion, logger: pino({ level: 'silent' }),
+    markOnlineOnConnect: false, syncFullHistory: false, emitOwnEvents: false,
+  });
   socket = active;
   socket.ev.on('creds.update', saveCreds);
   socket.ev.on('connection.update', update => {
@@ -134,9 +137,14 @@ function deliveryFailure(res, stage, error) {
     : /out of memory|allocation failed/i.test(message) ? 'memory'
     : error instanceof TypeError ? 'type_error'
     : error instanceof SyntaxError ? 'invalid_data' : 'unknown';
-  const source = String(error?.stack || '').match(/[/\\](messages-send|messages|generics|socket|signal|validate-connection|use-multi-file-auth-state|jid-utils|usync|index|app)\.c?js:\d+:\d+/i);
+  const stack = String(error?.stack || '');
+  const source = stack.match(/[/\\](messages-send|messages|generics|socket|signal|validate-connection|use-multi-file-auth-state|jid-utils|usync|index|app)\.c?js:\d+:\d+/i);
+  // assertNodeErrorFree puts the WhatsApp error number in Boom.data, not output.statusCode.
+  const waCode = Number.isInteger(error?.data) ? error.data : null;
+  const operation = ['executeUSyncQuery', 'getUSyncDevices', 'assertSessions', 'relayMessage', 'sendMessage']
+    .find(name => stack.includes(name)) ?? null;
   const diagnostic = { stage, reason, code: Number.isInteger(statusCode) ? statusCode : null,
-    source: source ? source[0].slice(1) : null };
+    waCode, operation, source: source ? source[0].slice(1) : null };
   console.warn('WA delivery', diagnostic);
   return reply(res, 503, { error: 'Delivery failed', diagnostic });
 }
@@ -202,7 +210,7 @@ const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return reply(res, 401, { error: 'Unauthorized' });
   try {
     if (req.method === 'GET' && req.url === '/status') return reply(res, 200, {
-      ...connectionState(), webVersion, versionSource, deliveryDiagnostics: true, shutdownGuard: true,
+      ...connectionState(), baileysVersion, webVersion, versionSource, deliveryDiagnostics: true, shutdownGuard: true,
     });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
     if (req.method === 'POST' && req.url === '/send') {
