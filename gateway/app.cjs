@@ -12,6 +12,25 @@ let status = 'starting';
 let chain = Promise.resolve();
 let lastDisconnect = null;
 let failures = 0;
+// Baileys 6.7.24's bundled web revision is rejected before pairing (405).
+// Keep the last working revision if the hosting provider cannot fetch sw.js.
+let webVersion = [2, 3000, 1061047659];
+let versionSource = 'fallback';
+let nextVersionCheck = 0;
+let lastVersionCheck = 0;
+
+async function refreshWebVersion(fetchVersion) {
+  if (Date.now() < nextVersionCheck) return;
+  lastVersionCheck = Date.now();
+  nextVersionCheck = lastVersionCheck + 5 * 60_000;
+  const { version, isLatest } = await fetchVersion({ timeout: 6000 }).catch(() => ({}));
+  if (isLatest && Array.isArray(version) && version.length === 3 &&
+      version.every(n => Number.isSafeInteger(n) && n > 0)) {
+    webVersion = version;
+    versionSource = 'whatsapp';
+    nextVersionCheck = lastVersionCheck + 6 * 60 * 60_000;
+  }
+}
 
 // Never log raw socket errors: they can contain credentials or session data.
 function recordFailure(error, phase) {
@@ -42,10 +61,12 @@ function authorized(req) {
 }
 
 async function connect() {
-  const { default: makeSocket, useMultiFileAuthState, DisconnectReason } = await import('@whiskeysockets/baileys');
+  const { default: makeSocket, useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion } = await import('@whiskeysockets/baileys');
   const { state, saveCreds } = await useMultiFileAuthState(path.join(data, 'session'));
   status = 'connecting';
-  socket = makeSocket({ auth: state, logger: pino({ level: 'silent' }), markOnlineOnConnect: false });
+  await refreshWebVersion(fetchLatestWaWebVersion);
+  if (stopping) return;
+  socket = makeSocket({ auth: state, version: webVersion, logger: pino({ level: 'silent' }), markOnlineOnConnect: false });
   socket.ev.on('creds.update', saveCreds);
   socket.ev.on('connection.update', update => {
     if (update.qr) { qr = update.qr; status = 'pairing'; }
@@ -59,6 +80,8 @@ async function connect() {
       if (stopping) return;
       const error = update.lastDisconnect?.error;
       recordFailure(error, 'closed');
+      const versionRejected = lastDisconnect.reason === 'connection_failure' && lastDisconnect.code === 405;
+      if (versionRejected) nextVersionCheck = lastVersionCheck + 5 * 60_000;
       const loggedOut = error?.output?.statusCode === DisconnectReason.loggedOut;
       status = loggedOut ? 'logged_out' : 'disconnected';
       if (!loggedOut) {
@@ -66,7 +89,7 @@ async function connect() {
         reconnectTimer = setTimeout(() => connect().catch(err => {
           status = 'connection_failed';
           recordFailure(err, 'reconnect');
-        }), 5000);
+        }), versionRejected ? Math.min(300_000, 5000 * 2 ** Math.min(failures, 6)) : 5000);
       }
     }
   });
@@ -111,7 +134,9 @@ async function send(payload, res) {
 const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return reply(res, 401, { error: 'Unauthorized' });
   try {
-    if (req.method === 'GET' && req.url === '/status') return reply(res, 200, { status, connected, failures, lastDisconnect });
+    if (req.method === 'GET' && req.url === '/status') return reply(res, 200, {
+      status, connected, failures, lastDisconnect, webVersion, versionSource,
+    });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
     if (req.method === 'POST' && req.url === '/send') {
       const payload = await body(req);
