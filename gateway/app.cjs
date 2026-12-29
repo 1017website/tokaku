@@ -81,7 +81,6 @@ async function connect() {
     if (update.connection === 'close') {
       connected = false;
       qr = undefined;
-      if (stopping) return;
       const error = update.lastDisconnect?.error;
       recordFailure(error, 'closed');
       const versionRejected = lastDisconnect.reason === 'connection_failure' && lastDisconnect.code === 405;
@@ -180,7 +179,8 @@ async function send(payload, res, deadline) {
       await delay(150);
     }
     if (res.destroyed) return;
-    if (!connected || stopping) {
+    if (stopping) return reply(res, 503, { error: 'Gateway stopping', ...connectionState() });
+    if (!connected) {
       return reply(res, 503, { error: 'WhatsApp disconnected', ...connectionState() });
     }
     if (Date.now() >= deadline) return reply(res, 503, { error: 'Gateway busy', ...connectionState() });
@@ -202,7 +202,7 @@ const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return reply(res, 401, { error: 'Unauthorized' });
   try {
     if (req.method === 'GET' && req.url === '/status') return reply(res, 200, {
-      ...connectionState(), webVersion, versionSource, deliveryDiagnostics: true,
+      ...connectionState(), webVersion, versionSource, deliveryDiagnostics: true, shutdownGuard: true,
     });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
     if (req.method === 'POST' && req.url === '/send') {
@@ -223,12 +223,25 @@ async function start() {
   server.listen(process.env.PORT || 3000);
   await connect();
 }
-for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => {
-    stopping = true;
-    clearTimeout(reconnectTimer);
-    socket?.end(new Error('Shutdown'));
-    server.close(() => process.exit(0));
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  connected = false;
+  status = 'stopping';
+  qr = undefined;
+  clearTimeout(reconnectTimer);
+  // Hosting adapters may keep the listener open or never invoke close's callback.
+  // Drain in-flight sends (including receipt writes), but never leave a stale worker.
+  const deadline = setTimeout(() => process.exit(1), 10000);
+  deadline.unref();
+  const drained = chain.finally(() => {
+    try { socket?.end(new Error('Shutdown')); } catch { /* socket already closed */ }
   });
+  const closed = new Promise(resolve => {
+    try { server.close(resolve); } catch { resolve(); }
+    setTimeout(resolve, 1000).unref();
+  });
+  Promise.allSettled([drained, closed]).then(() => process.exit(0));
 }
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, shutdown);
 start().catch(() => { console.error('Gateway startup failed'); process.exit(1); });
