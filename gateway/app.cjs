@@ -10,6 +10,30 @@ const data = path.resolve(process.env.GATEWAY_DATA_DIR || path.join(__dirname, '
 let socket, qr, connected = false, reconnectTimer, stopping = false;
 let status = 'starting';
 let chain = Promise.resolve();
+let lastDisconnect = null;
+let failures = 0;
+
+// Never log raw socket errors: they can contain credentials or session data.
+function recordFailure(error, phase) {
+  const message = String(error?.message || '');
+  const network = error?.data?.code ?? error?.cause?.code ?? error?.code;
+  const code = error?.output?.statusCode;
+  const reason = message.startsWith('WebSocket Error') ? 'websocket'
+    : message.startsWith('QR refs') ? 'qr_timeout'
+    : message === 'Connection Failure' ? 'connection_failure'
+    : message.startsWith('Stream Errored') ? 'stream_error' : phase;
+  lastDisconnect = {
+    at: new Date().toISOString(), reason,
+    code: Number.isInteger(code) ? code : null,
+    network: ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE',
+      'EHOSTUNREACH', 'ENETUNREACH', 'EACCES', 'EPERM', 'ERR_TLS_CERT_ALTNAME_INVALID',
+      'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(network) ? network : null,
+    http: message.match(/Unexpected server response: (\d{3})/)?.[1] ?? null,
+  };
+  // Keep repeated failures from filling the shared hosting log.
+  failures++;
+  if (failures === 1 || failures % 30 === 0) console.warn('WA connection', lastDisconnect);
+}
 
 function authorized(req) {
   const actual = Buffer.from(req.headers.authorization || '');
@@ -25,15 +49,24 @@ async function connect() {
   socket.ev.on('creds.update', saveCreds);
   socket.ev.on('connection.update', update => {
     if (update.qr) { qr = update.qr; status = 'pairing'; }
-    if (update.connection === 'open') { connected = true; qr = undefined; status = 'connected'; }
+    if (update.connection === 'open') {
+      connected = true; qr = undefined; status = 'connected';
+      failures = 0; lastDisconnect = null;
+    }
     if (update.connection === 'close') {
       connected = false;
       qr = undefined;
-      const loggedOut = update.lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut;
+      if (stopping) return;
+      const error = update.lastDisconnect?.error;
+      recordFailure(error, 'closed');
+      const loggedOut = error?.output?.statusCode === DisconnectReason.loggedOut;
       status = loggedOut ? 'logged_out' : 'disconnected';
-      if (!loggedOut && !stopping) {
+      if (!loggedOut) {
         clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => connect().catch(() => { status = 'connection_failed'; }), 5000);
+        reconnectTimer = setTimeout(() => connect().catch(err => {
+          status = 'connection_failed';
+          recordFailure(err, 'reconnect');
+        }), 5000);
       }
     }
   });
@@ -78,7 +111,7 @@ async function send(payload, res) {
 const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return reply(res, 401, { error: 'Unauthorized' });
   try {
-    if (req.method === 'GET' && req.url === '/status') return reply(res, 200, { status, connected });
+    if (req.method === 'GET' && req.url === '/status') return reply(res, 200, { status, connected, failures, lastDisconnect });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
     if (req.method === 'POST' && req.url === '/send') {
       const payload = await body(req);
