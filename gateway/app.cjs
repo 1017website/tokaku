@@ -3,6 +3,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const pino = require('pino');
+const { setTimeout: delay } = require('node:timers/promises');
+const instance = crypto.randomBytes(6).toString('hex');
 
 const token = process.env.GATEWAY_TOKEN || '';
 if (token.length < 32) throw new Error('GATEWAY_TOKEN must contain at least 32 characters');
@@ -66,9 +68,11 @@ async function connect() {
   status = 'connecting';
   await refreshWebVersion(fetchLatestWaWebVersion);
   if (stopping) return;
-  socket = makeSocket({ auth: state, version: webVersion, logger: pino({ level: 'silent' }), markOnlineOnConnect: false });
+  const active = makeSocket({ auth: state, version: webVersion, logger: pino({ level: 'silent' }), markOnlineOnConnect: false });
+  socket = active;
   socket.ev.on('creds.update', saveCreds);
   socket.ev.on('connection.update', update => {
+    if (socket !== active || stopping) return;
     if (update.qr) { qr = update.qr; status = 'pairing'; }
     if (update.connection === 'open') {
       connected = true; qr = undefined; status = 'connected';
@@ -93,6 +97,10 @@ async function connect() {
       }
     }
   });
+}
+
+function connectionState() {
+  return { instance, uptime: Math.floor(process.uptime()), status, connected, failures, lastDisconnect };
 }
 
 function reply(res, code, value) {
@@ -134,7 +142,7 @@ function deliveryFailure(res, stage, error) {
   return reply(res, 503, { error: 'Delivery failed', diagnostic });
 }
 
-async function send(payload, res) {
+async function send(payload, res, deadline) {
   if (!payload || typeof payload.id !== 'string') return reply(res, 422, { error: 'Invalid id, phone or text' });
   const { id, text } = payload;
   let phone = String(payload.phone || '').replace(/[\s()+-]/g, '');
@@ -166,7 +174,16 @@ async function send(payload, res) {
     }
     stage = 'receipt_access';
     await fs.access(path.dirname(receipt), fs.constants.W_OK);
-    if (!connected) return reply(res, 503, { error: 'WhatsApp disconnected' });
+    // A cPanel worker may just have started. Keep the wait inside Laravel's 15s timeout.
+    while (!connected && !stopping && !res.destroyed && Date.now() < deadline &&
+        ['starting', 'connecting', 'disconnected'].includes(status)) {
+      await delay(150);
+    }
+    if (res.destroyed) return;
+    if (!connected || stopping) {
+      return reply(res, 503, { error: 'WhatsApp disconnected', ...connectionState() });
+    }
+    if (Date.now() >= deadline) return reply(res, 503, { error: 'Gateway busy', ...connectionState() });
     stage = 'whatsapp_send';
     const result = await socket.sendMessage(phone + '@s.whatsapp.net', { text });
     stage = 'whatsapp_result';
@@ -185,12 +202,16 @@ const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return reply(res, 401, { error: 'Unauthorized' });
   try {
     if (req.method === 'GET' && req.url === '/status') return reply(res, 200, {
-      status, connected, failures, lastDisconnect, webVersion, versionSource, deliveryDiagnostics: true,
+      ...connectionState(), webVersion, versionSource, deliveryDiagnostics: true,
     });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
     if (req.method === 'POST' && req.url === '/send') {
       const payload = await body(req);
-      chain = chain.then(() => send(payload, res)).catch(() => reply(res, 503, { error: 'Delivery failed' }));
+      if (payload?.checkOnly === true && !payload.id) {
+        return reply(res, 200, { checkOnly: true, ...connectionState() });
+      }
+      const deadline = Date.now() + 8000;
+      chain = chain.then(() => send(payload, res, deadline)).catch(() => reply(res, 503, { error: 'Delivery failed' }));
       return;
     }
     reply(res, 404, { error: 'Not found' });
