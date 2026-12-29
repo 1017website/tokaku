@@ -2,11 +2,14 @@
 
 namespace App\Providers;
 
-use Illuminate\Support\ServiceProvider;
 use App\Models\AppSetting;
-use Illuminate\Support\Facades\View;
-use Illuminate\Support\Facades\Schema;
+use App\Models\PaymentInvoice;
+use App\Models\Tenant;
+use App\Services\BusinessNotifications;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\View;
+use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,28 +26,40 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Tenant::updated(function ($tenant) {
+            if ($tenant->wasChanged('status') && $tenant->getOriginal('status') === 'pending'
+                && in_array($tenant->status, ['trial', 'rejected'])) {
+                app(BusinessNotifications::class)->trialDecision($tenant);
+            }
+        });
+        PaymentInvoice::updated(function ($invoice) {
+            if ($invoice->wasChanged(['status', 'proof_path'])) {
+                app(BusinessNotifications::class)->payment($invoice);
+            }
+        });
+
         // Pagination bertema putih-hijau (berlaku global di semua menu).
         Paginator::defaultView('vendor.pagination.tokaku');
 
         View::composer('*', function ($view) {
             $appSettings = [
-                'app_name'         => 'Tokaku',
-                'app_logo_path'    => null, // logo ikon (kotak)
-                'app_logo_full'    => null, // logo full (dengan teks)
-                'app_favicon'      => null,
+                'app_name' => 'Tokaku',
+                'app_logo_path' => null, // logo ikon (kotak)
+                'app_logo_full' => null, // logo full (dengan teks)
+                'app_favicon' => null,
                 // SEO
-                'seo_title'        => null,
-                'seo_description'  => null,
-                'seo_keywords'     => null,
-                'seo_og_image'     => null,
+                'seo_title' => null,
+                'seo_description' => null,
+                'seo_keywords' => null,
+                'seo_og_image' => null,
                 // Ads / Tracking
-                'google_ads_id'        => null, // AW-XXXXXXXXX
-                'google_analytics_id'  => null, // G-XXXXXXXXXX
-                'meta_pixel_id'        => null, // 15-16 digit
-                'gtm_id'               => null, // GTM-XXXXXXX
+                'google_ads_id' => null, // AW-XXXXXXXXX
+                'google_analytics_id' => null, // G-XXXXXXXXXX
+                'meta_pixel_id' => null, // 15-16 digit
+                'gtm_id' => null, // GTM-XXXXXXX
                 // Floating WhatsApp (landing page)
-                'whatsapp_float'       => null, // nomor format 62xxx
-                'whatsapp_float_text'  => 'Halo, saya tertarik dengan Tokaku.',
+                'whatsapp_float' => null, // nomor format 62xxx
+                'whatsapp_float_text' => 'Halo, saya tertarik dengan Tokaku.',
             ];
 
             try {
@@ -67,10 +82,10 @@ class AppServiceProvider extends ServiceProvider
             $waitingPayments = 0;
             try {
                 if (Schema::hasTable('tenants')) {
-                    $pendingTenants = \App\Models\Tenant::where('status', 'pending')->count();
+                    $pendingTenants = Tenant::where('status', 'pending')->count();
                 }
                 if (Schema::hasTable('payment_invoices')) {
-                    $waitingPayments = \App\Models\PaymentInvoice::where('status', 'waiting_confirmation')->count();
+                    $waitingPayments = PaymentInvoice::where('status', 'waiting_confirmation')->count();
                 }
             } catch (\Throwable $e) {
                 // Abaikan saat migrate/install awal.

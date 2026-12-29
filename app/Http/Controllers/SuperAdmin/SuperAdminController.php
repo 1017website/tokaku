@@ -144,6 +144,7 @@ class SuperAdminController extends Controller
             'name'          => $request->name,
             'subdomain'     => $request->subdomain,
             'phone'         => $request->phone,
+            'owner_email'   => $request->email,
             'status'        => $isTrial ? 'trial' : 'active',
             'trial_ends_at' => $isTrial ? now()->addDays($trialDays) : null,
         ]);

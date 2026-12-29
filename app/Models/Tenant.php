@@ -41,6 +41,11 @@ class Tenant extends Model
         return $this->hasMany(User::class);
     }
 
+    public function activeOwners()
+    {
+        return $this->users()->where('role', 'owner')->where('is_active', true)->orderBy('id');
+    }
+
     public function products()
     {
         return $this->hasMany(Product::class);
