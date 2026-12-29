@@ -46,18 +46,22 @@ Tidak perlu menjalankan queue worker permanen. Satu proses mengirim maksimal 20 
 5. Set `GATEWAY_DATA_DIR=/home/USER/tokaku-wa-data`. Folder ini menyimpan sesi WA dan tanda terima pengiriman. Jangan letakkan di web root atau commit ke Git.
 6. Instal dependensi melalui tombol instalasi npm di panel jika tersedia, atau jalankan `npm ci --omit=dev` di environment Node cPanel. Restart aplikasi melalui panel.
 7. Konfirmasikan ke Biznet bahwa paket mengizinkan WebSocket keluar dan satu proses aplikasi untuk satu sesi WA. Periksa batas idle sebelum mengaktifkan WA.
-8. Dari terminal privat di komputer lokal dalam folder gateway dengan dependensi terpasang, jalankan `node pair.cjs`, isi URL HTTPS gateway dan token saat diminta. Pindai QR melalui WhatsApp > Perangkat tertaut. Jalankan ulang bila QR kedaluwarsa. Input token terlihat di terminal.
+8. Buka **Super Admin → Notifikasi** di `/superadmin/notifikasi`. Saat muncul **Perlu dipindai**, klik **Tampilkan QR** lalu pindai melalui WhatsApp → Perangkat tertaut → Tautkan perangkat. QR diperbarui otomatis, disembunyikan saat pindah tab, dan ditutup setelah dua menit atau saat terhubung.
 
-Semua endpoint memerlukan header `Authorization: Bearer TOKEN`: GET `/status`, GET `/qr`, POST `/send`. Endpoint QR mengembalikan string QR WhatsApp (bukan gambar); render secara lokal menggunakan alat QR tepercaya/offline, lalu scan melalui Linked Devices. Jangan mengirim string QR atau file sesi ke layanan QR publik. QR harus diambil ulang saat kedaluwarsa.
+Laravel menyimpan token di sisi server dan menggunakannya untuk GET `/status`, GET dan POST `/pairing` serta POST `/send`. Gateway membuat matriks QR secara lokal. Endpoint lama GET `/qr` tetap tersedia untuk `pair.cjs`. Jangan membagikan kode QR atau file sesi.
 
-Status `logged_out` memerlukan pairing ulang: hentikan aplikasi, pindahkan folder `session` di direktori data ke cadangan privat, lalu mulai kembali dan scan QR baru. Restart normal memakai sesi yang tersimpan.
+Jika sesi berakhir (`logged_out`), klik **Tautkan ulang**. Gateway memindahkan sesi yang dicabut ke folder privat `revoked-*` di direktori data sebelum membuka sesi baru. Restart biasa memakai sesi tersimpan. Untuk memperbarui gateway 7.3.1 yang sudah berjalan, salin hanya `gateway/app.cjs` ke root aplikasi Node.js di cPanel lalu restart. Memperbarui repo Laravel saja tidak memperbarui aplikasi Node.js yang berada di direktori lain.
+
+## Tes langsung dari Super Admin
+
+Pilih contoh admin atau pelanggan lalu **Kirim email uji**, atau periksa nomor tujuan dan klik **Kirim WhatsApp uji**. Tes mengirim pesan nyata ke tujuan pilihan tanpa membuat tenant, mengubah alamat admin, atau memproses antrean. Setiap kanal dibatasi lima percobaan per menit per superadmin. Tes dapat dilakukan walau notifikasi otomatis dinonaktifkan. Periksa penerima sebelum mengulang jika respons terlambat. Cron tetap diperlukan untuk antrean dan pengingat otomatis.
 
 ## Verifikasi sebelum mengaktifkan
 
 - Cek pengaturan email dari hosting. Untuk menguji SMTP dari server, `php artisan notifications:test-email` mengirim satu email nyata ke alamat admin. Jika timeout, periksa host, port, dan skema dengan Biznet. Hasil koneksi dari komputer lokal bisa berbeda.
 - Jika GET `/status` dengan token menghasilkan HTTP 404 atau HTML, periksa pemetaan **Application URL** dan subdomain. Pastikan URL dasar di `TOKAKU_WHATSAPP_URL` cocok, tanpa akhiran `/send` atau `/status`. Respons yang diharapkan setelah pairing adalah JSON dengan `connected: true`.
 - Untuk menjalankan email dahulu, set `TOKAKU_NOTIFICATIONS_ENABLED=true` setelah SMTP siap dan pertahankan `TOKAKU_WHATSAPP_ENABLED=false`. Setelah gateway siap, aktifkan juga WhatsApp. Jalankan `php artisan config:cache` setiap kali mengubah konfigurasi, lalu aktifkan kembali cron.
-- Cek status tersambung, kirim pesan uji hanya ke nomor sendiri melalui endpoint `/send` dengan id SHA256 (64 karakter hex), phone internasional, dan text.
+- Cek status tersambung, lalu gunakan halaman Notifikasi untuk mengirim pesan uji ke nomor sendiri.
 - Uji restart dan idle, pastikan sesi tersambung kembali. Jika hosting mematikan proses idle, permintaan pengiriman akan membangunkan aplikasi dan Laravel akan mencoba ulang; ini bukan jaminan always-on.
 - Daftar trial uji, setujui/tolak, upload bukti, lalu konfirmasi pembayaran. Jalankan cron manual dan cek email/WA tujuan.
 - Putuskan WA dan pastikan baris outbox tetap tertunda, lalu sambungkan kembali.
@@ -66,6 +70,6 @@ Status `logged_out` memerlukan pairing ulang: hentikan aplikasi, pindahkan folde
 
 Percobaan gagal ditunda bertahap hingga 10 kali. Setelah memperbaiki konfigurasi, reset `attempts` ke 0 dan `available_at` ke waktu sekarang hanya pada baris gagal yang dipilih dengan `sent_at` dan `cancelled_at` kosong. Laravel menerima konfirmasi WhatsApp hanya untuk HTTP 2xx dengan status JSON `sent` atau `already_processed`.
 
-Pemicu baru dibuat ketika fitur aktif. Data pendaftaran/pembayaran lama tidak otomatis dikirimi pesan. Tidak ada pengiriman WA ketika kanal WA dinonaktifkan. API sukses menunjukkan pesan diterima library pengiriman, bukan bukti pesan telah dibaca.
+Pemicu baru dibuat ketika fitur aktif. Data pendaftaran/pembayaran lama tidak otomatis dikirimi pesan. Pengiriman WA otomatis berhenti ketika kanal WA dinonaktifkan. API sukses menunjukkan pesan diterima library pengiriman, bukan bukti pesan telah dibaca.
 
 Tanda terima gateway mencegah pengiriman ulang id yang sudah selesai. Ada celah duplikasi apabila proses mati setelah WA/SMTP menerima pesan tetapi sebelum tanda terima tersimpan; pengiriman exactly-once tidak dapat dijamin. Simpan direktori data dan batasi aksesnya. Baileys unofficial dapat memerlukan pairing atau pembaruan saat protokol WA berubah.

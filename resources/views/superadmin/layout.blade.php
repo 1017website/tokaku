@@ -4,14 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @include('partials.tracking')
+    @php($privatePage = request()->routeIs('superadmin.notifications.*'))
+    @unless($privatePage)
+        @include('partials.tracking')
+    @endunless
     @include('partials.app-head')
     <title>@yield('title','Super Admin') — {{ $appSettings['app_name'] ?? 'Tokaku' }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    @unless($privatePage)
     <script src="https://cdn.tailwindcss.com"></script>
     <script>tailwind.config={theme:{extend:{fontFamily:{sans:['Inter','sans-serif']},colors:{primary:{50:'#f0fdf6',700:'#0F6E56',800:'#085041'}}}}}</script>
+    @endunless
     <style>
         *{-webkit-font-smoothing:antialiased;}
         .sa-link{display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:10px;font-size:13.5px;font-weight:500;color:#6b7280;transition:all 0.15s;text-decoration:none;}
@@ -46,7 +51,9 @@
     @stack('styles')
 </head>
 <body style="background:#f8fafc;font-family:Inter,sans-serif;">
-@include('partials.gtm-noscript')
+@unless($privatePage)
+    @include('partials.gtm-noscript')
+@endunless
 <div class="flex h-screen overflow-hidden">
 
 <div class="mobile-overlay" id="saOverlay" onclick="closeSA()"></div>
@@ -114,6 +121,10 @@
             Semua User
         </a>
 
+        <a href="{{ route('superadmin.notifications.index') }}" class="sa-link {{ $privatePage ? 'active' : '' }}">
+            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+            Notifikasi
+        </a>
         <a href="{{ route('superadmin.settings') }}" class="sa-link {{ request()->routeIs('superadmin.settings')?'active':'' }}">
             <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.607 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             Pengaturan

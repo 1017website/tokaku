@@ -3,10 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Services\BusinessNotifications;
+use App\Services\WhatsAppGateway;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 
 class SendBusinessNotifications extends Command
@@ -15,7 +15,7 @@ class SendBusinessNotifications extends Command
 
     protected $description = 'Kirim antrean email dan WhatsApp serta buat pengingat trial';
 
-    public function handle(BusinessNotifications $notifications): int
+    public function handle(BusinessNotifications $notifications, WhatsAppGateway $gateway): int
     {
         if (! config('notifications.enabled')) {
             $this->info('Notifikasi dinonaktifkan.');
@@ -47,22 +47,16 @@ class SendBusinessNotifications extends Command
                             throw new \RuntimeException('Configure a delivery mailer');
                         }
                         config(['mail.mailers.smtp.timeout' => 15]);
-                        Mail::raw($item->body, fn ($message) => $message->to($item->recipient)->subject($item->subject));
+                        $email = json_decode($item->body, true);
+                        $address = fn ($message) => $message->to($item->recipient)->subject($item->subject);
+                        if (($email['tokaku_email'] ?? null) === 1) {
+                            Mail::send(['html' => 'emails.business', 'raw' => $email['plain']], $email['details'], $address);
+                        } else {
+                            // Messages queued before the template rollout are plain text.
+                            Mail::raw($item->body, $address);
+                        }
                     } else {
-                        $url = config('notifications.gateway_url');
-                        $token = config('notifications.gateway_token');
-                        if (! $url || ! $token) {
-                            throw new \RuntimeException('Gateway not configured');
-                        }
-                        $response = Http::withToken($token)->acceptJson()->withoutRedirecting()
-                            ->connectTimeout(5)->timeout(15)
-                            ->post(rtrim($url, '/').'/send', [
-                                'id' => $item->dedup_key, 'phone' => $item->recipient,
-                                'text' => $item->subject."\n\n".$item->body,
-                            ])->throw();
-                        if (! $response->successful() || ! in_array($response->json('status'), ['sent', 'already_processed'], true)) {
-                            throw new \UnexpectedValueException('Gateway did not confirm delivery');
-                        }
+                        $gateway->send($item->dedup_key, $item->recipient, $item->subject."\n\n".$item->body);
                     }
                     DB::table('notification_outbox')->where('id', $item->id)->update([
                         'sent_at' => now(), 'last_error' => null, 'updated_at' => now(),

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\PaymentInvoice;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\BusinessNotifications;
@@ -50,6 +51,55 @@ class BusinessNotificationsTest extends TestCase
         $service->registered($tenant);
         $this->assertSame(3, DB::table('notification_outbox')->count());
         $this->assertSame(1, DB::table('notification_outbox')->where('channel', 'whatsapp')->count());
+    }
+
+    public function test_trial_emails_have_distinct_actions_and_plain_text_without_changing_whatsapp(): void
+    {
+        Http::fake(['*' => Http::response(['status' => 'sent'])]);
+        $tenant = new Tenant(['owner_name' => 'Ana', 'name' => 'Kopi & <Teh>', 'owner_email' => 'ana@example.com']);
+        $tenant->id = 8;
+        app(BusinessNotifications::class)->registered($tenant);
+        $this->artisan('notifications:send')->assertSuccessful();
+
+        $messages = Mail::mailer()->getSymfonyTransport()->messages();
+        $this->assertCount(2, $messages);
+        $admin = $messages[0]->getOriginalMessage();
+        $owner = $messages[1]->getOriginalMessage();
+        $this->assertStringContainsString('Kopi &amp; &lt;Teh&gt;', $admin->getHtmlBody());
+        $this->assertStringContainsString(url('/superadmin/tenants'), $admin->getHtmlBody());
+        $this->assertStringContainsString('ana@example.com', $admin->getTextBody());
+        $this->assertStringContainsString('Menunggu persetujuan', $owner->getHtmlBody());
+        $this->assertStringNotContainsString('/superadmin', $owner->getHtmlBody());
+        $this->assertStringContainsString('Halo Ana', $owner->getTextBody());
+        Http::assertSent(fn ($request) => $request['text'] === "Request trial baru\n\n".$admin->getTextBody());
+    }
+
+    public function test_decisions_payments_and_reminders_render_html_with_escaped_notes(): void
+    {
+        config(['notifications.whatsapp_enabled' => false]);
+        $service = app(BusinessNotifications::class);
+        $tenant = Tenant::create(['status' => 'trial', 'trial_ends_at' => now()->addDay(),
+            'name' => 'Kopi Pagi', 'owner_email' => 'ana@example.com']);
+        $service->trialDecision($tenant);
+        $tenant->status = 'rejected';
+        $tenant->reject_reason = '<b>Periksa data</b>';
+        $service->trialDecision($tenant);
+        $invoice = new PaymentInvoice(['invoice_no' => 'INV-101', 'total_amount' => 125000, 'note' => '<b>Periksa data</b>']);
+        $invoice->id = 7;
+        $invoice->setRelation('tenant', $tenant);
+        foreach (['waiting_confirmation', 'paid', 'rejected'] as $status) {
+            $invoice->status = $status;
+            $service->payment($invoice);
+        }
+        $this->artisan('notifications:send')->assertSuccessful();
+        $html = Mail::mailer()->getSymfonyTransport()->messages()->map(fn ($mail) => $mail->getOriginalMessage()->getHtmlBody());
+        $this->assertCount(6, $html);
+        $this->assertStringContainsString(url('/login'), $html[0]);
+        $this->assertStringContainsString('&lt;b&gt;Periksa data&lt;/b&gt;', $html[1]);
+        $this->assertStringContainsString(route('superadmin.payments'), $html[2]);
+        $this->assertStringContainsString('Rp 125.000', $html[3]);
+        $this->assertStringContainsString('Pembayaran ditolak', $html[4]);
+        $this->assertStringContainsString('berakhir besok', $html[5]);
     }
 
     public function test_failed_wa_is_retried_and_successful_delivery_is_not_repeated(): void

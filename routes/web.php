@@ -17,6 +17,7 @@ use App\Http\Controllers\Tenant\ExpenseController;
 use App\Http\Controllers\Tenant\RawMaterialController;
 use App\Http\Controllers\SuperAdmin\SuperAdminController;
 use App\Http\Controllers\SuperAdmin\PricingController;
+use App\Http\Controllers\SuperAdmin\NotificationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -193,6 +194,14 @@ Route::middleware(['auth','role:superadmin'])->prefix('superadmin')->name('super
     Route::delete('/harga/{plan}',       [PricingController::class, 'destroy'])->name('pricing.destroy');
     Route::get('/settings', [SuperAdminController::class, 'settings'])->name('settings');
     Route::put('/settings', [SuperAdminController::class, 'updateSettings'])->name('settings.update');
+
+    Route::prefix('notifikasi')->name('notifications.')->controller(NotificationController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/status', 'status')->middleware('throttle:60,1,wa-status:')->name('status');
+        Route::post('/tautkan', 'relink')->middleware('throttle:3,1,wa-link:')->name('relink');
+        Route::post('/email', 'email')->middleware('throttle:5,1,test-email:')->name('email');
+        Route::post('/whatsapp', 'whatsapp')->middleware('throttle:5,1,test-wa:')->name('whatsapp');
+    });
 
     // Ganti password akun super admin
     Route::get('/ganti-password', [SuperAdminController::class, 'editPassword'])->name('password.edit');

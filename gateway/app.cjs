@@ -10,7 +10,10 @@ const instance = crypto.randomBytes(6).toString('hex');
 const token = process.env.GATEWAY_TOKEN || '';
 if (token.length < 32) throw new Error('GATEWAY_TOKEN must contain at least 32 characters');
 const data = path.resolve(process.env.GATEWAY_DATA_DIR || path.join(__dirname, 'data'));
+const sessionDir = path.join(data, 'session');
+let sessionIdentity;
 let socket, qr, connected = false, reconnectTimer, stopping = false;
+let qrRows;
 let status = 'starting';
 let chain = Promise.resolve();
 let lastDisconnect = null;
@@ -64,7 +67,8 @@ function authorized(req) {
 
 async function connect() {
   const { default: makeSocket, useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion } = await import('@whiskeysockets/baileys');
-  const { state, saveCreds } = await useMultiFileAuthState(path.join(data, 'session'));
+  const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+  sessionIdentity = await fs.stat(sessionDir, { bigint: true });
   status = 'connecting';
   await refreshWebVersion(fetchLatestWaWebVersion);
   if (stopping) return;
@@ -73,17 +77,19 @@ async function connect() {
     markOnlineOnConnect: false, syncFullHistory: false, emitOwnEvents: false,
   });
   socket = active;
-  socket.ev.on('creds.update', saveCreds);
+  socket.ev.on('creds.update', () => {
+    if (socket === active) return saveCreds();
+  });
   socket.ev.on('connection.update', update => {
     if (socket !== active || stopping) return;
-    if (update.qr) { qr = update.qr; status = 'pairing'; }
+    if (update.qr) { qr = update.qr; qrRows = undefined; status = 'pairing'; }
     if (update.connection === 'open') {
-      connected = true; qr = undefined; status = 'connected';
+      connected = true; qr = qrRows = undefined; status = 'connected';
       failures = 0; lastDisconnect = null;
     }
     if (update.connection === 'close') {
       connected = false;
-      qr = undefined;
+      qr = qrRows = undefined;
       const error = update.lastDisconnect?.error;
       recordFailure(error, 'closed');
       const versionRejected = lastDisconnect.reason === 'connection_failure' && lastDisconnect.code === 405;
@@ -103,6 +109,42 @@ async function connect() {
 
 function connectionState() {
   return { instance, uptime: Math.floor(process.uptime()), status, connected, failures, lastDisconnect };
+}
+
+// Render locally using the same pinned encoder as pair.cjs. Never send QR data to a QR service.
+function pairingRows() {
+  if (status !== 'pairing' || !qr || connected || stopping) return null;
+  if (!qrRows) {
+    const QRCode = require('qrcode-terminal/vendor/QRCode');
+    const level = require('qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel');
+    const code = new QRCode(-1, level.M);
+    code.addData(qr);
+    code.make();
+    qrRows = code.modules.map(row => row.map(Number).join(''));
+  }
+  return qrRows;
+}
+
+async function relink(res) {
+  // Only replace a revoked session, never a live session or a temporary disconnect.
+  if (stopping || connected || status !== 'logged_out') return reply(res, 409, { status });
+  status = 'starting';
+  socket = undefined;
+  clearTimeout(reconnectTimer);
+  try {
+    // A replacement cPanel worker may already have created a new session.
+    const current = await fs.stat(sessionDir, { bigint: true });
+    if (stopping) return reply(res, 503, { status });
+    if (current.dev === sessionIdentity.dev && current.ino === sessionIdentity.ino) {
+      await fs.rename(sessionDir, path.join(data, 'revoked-' + crypto.randomUUID()));
+    }
+    await connect();
+    return reply(res, 200, { status });
+  } catch (error) {
+    if (!stopping) status = 'logged_out';
+    recordFailure(error, 'relink');
+    return reply(res, 503, { error: 'Relink failed' });
+  }
 }
 
 function reply(res, code, value) {
@@ -213,6 +255,8 @@ const server = http.createServer(async (req, res) => {
       ...connectionState(), baileysVersion, webVersion, versionSource, deliveryDiagnostics: true, shutdownGuard: true,
     });
     if (req.method === 'GET' && req.url === '/qr') return reply(res, qr ? 200 : 409, { qr: qr || null, status });
+    if (req.method === 'GET' && req.url === '/pairing') return reply(res, 200, { status, rows: pairingRows() });
+    if (req.method === 'POST' && req.url === '/pairing') return await relink(res);
     if (req.method === 'POST' && req.url === '/send') {
       const payload = await body(req);
       if (payload?.checkOnly === true && !payload.id) {
@@ -236,7 +280,7 @@ function shutdown() {
   stopping = true;
   connected = false;
   status = 'stopping';
-  qr = undefined;
+  qr = qrRows = undefined;
   clearTimeout(reconnectTimer);
   // Hosting adapters may keep the listener open or never invoke close's callback.
   // Drain in-flight sends (including receipt writes), but never leave a stale worker.
